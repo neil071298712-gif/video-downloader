@@ -1,0 +1,8 @@
+.venv/
+backend/jobs/
+__pycache__/
+*.pyc
+.git/
+.env
+server.log
+.server.pid

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>多平台影音下載</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:#f6f7f9;color:#1a1d21;line-height:1.6;padding-bottom:72px}
+.top{padding:22px 16px 8px;text-align:center}.top h1{margin:0;font-size:24px}.sub{margin:6px 0 0;color:#5b6470;font-size:14px}
+.wrap{max-width:720px;margin:0 auto;padding:0 12px 16px;width:100%}
+.card{background:#fff;border:1px solid #e3e6ea;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.04)}
+.card.small{font-size:14px}label{font-weight:700;display:block;margin:6px 0}
+.row{display:flex;gap:8px}.row input{flex:1;min-width:0;padding:12px;border:1px solid #cbd2da;border-radius:10px;font-size:16px}
+button{cursor:pointer;border:0;border-radius:10px;padding:12px 16px;font-size:16px;background:#111827;color:#fff;white-space:nowrap}
+button:disabled{opacity:.55;cursor:not-allowed}button.primary{width:100%;margin-top:12px;background:#0b6e4f}
+.hint,.muted,.note{color:#6b7280;font-size:13px}
+.error{color:#b42318;background:#fef3f2;border:1px solid #fecdca;border-radius:8px;padding:10px;margin:10px 0}
+.warn{color:#854d0e;background:#fefce8;border:1px solid #fde68a;border-radius:8px;padding:8px 10px}
+.platforms{margin-top:12px;font-size:14px}
+.video{display:flex;gap:12px;align-items:flex-start}.video img{width:160px;max-width:40vw;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#e5e7eb}
+.video h2{font-size:17px;margin:0 0 6px;line-height:1.45;word-break:break-word}.video p{margin:2px 0}
+fieldset{border:0;padding:0;margin:14px 0 6px}legend{font-weight:700;margin-bottom:8px}
+.seg{display:flex;gap:8px}.seg-btn{flex:1;background:#eef1f4;color:#111827;padding:11px}.seg-btn.active{background:#111827;color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+select,input[type=url],input[type=text]{width:100%;padding:12px;border:1px solid #cbd2da;border-radius:10px;font-size:16px;background:#fff}
+.status{margin-top:14px;border-top:1px solid #eee;padding-top:12px}
+.bar{height:10px;background:#e5e7eb;border-radius:999px;overflow:hidden}#barFill{height:100%;width:0%;background:#0b6e4f;transition:width .3s}
+.download-link{display:inline-block;margin-top:10px;background:#0b6e4f;color:#fff;text-decoration:none;padding:12px 16px;border-radius:10px}
+footer{position:fixed;left:0;right:0;bottom:0;background:#111827;color:#fff;text-align:center;font-size:12px;line-height:1.5;padding:10px 12px}
+@media (max-width:560px){.row{flex-direction:column}.row button{width:100%}.grid{grid-template-columns:1fr}.video{flex-direction:column}.video img{width:100%;max-width:none}.top h1{font-size:21px}}
+</style>
+</head>
+<body>
+<header class="top"><h1>多平台影音下載</h1><p class="sub">貼上影片連結，選擇要影片或只留聲音，取得可播放的檔案。</p></header>
+<main class="wrap">
+  <section class="card">
+    <label for="apiInput">後端網址（部署 Render / Railway 後的網址，例如 https://video-downloader-xxxx.onrender.com）</label>
+    <div class="row"><input id="apiInput" type="text" inputmode="url" placeholder="留空代表用同一個網站的後端；放上 GitHub Pages 時請填後端網址" autocomplete="off"><button id="saveApiBtn" type="button">儲存</button></div>
+    <p class="hint" id="apiHint">這個單一 HTML 只有前端，解析、下載、合併、轉檔都在後端做。第一次用請先部署後端，再把網址貼在上面。</p>
+    <label for="urlInput">影片連結</label>
+    <div class="row"><input id="urlInput" type="url" inputmode="url" placeholder="例如 https://www.youtube.com/watch?v=… 或 https://www.bilibili.com/video/BV… 或 https://youtu.be/… / https://b23.tv/…" autocomplete="off" spellcheck="false"><button id="parseBtn" type="button">解析連結</button></div>
+    <p class="hint">支援 YouTube、Bilibili；請貼單支影片連結，播放清單連結請改貼單集。</p>
+    <p id="parseError" class="error" hidden></p>
+    <div class="platforms"><strong>已測試平台：</strong><span id="platformList">YouTube（已實測）、Bilibili（尚未完成實測）</span><span class="note">（其他平台可透過後端解析工具擴充，本站不宣稱支援所有網站）</span></div>
+  </section>
+  <section id="result" class="card" hidden>
+    <div class="video"><img id="thumb" alt="影片縮圖" hidden><div class="meta"><h2 id="title">—</h2><p><span id="platform">—</span> · <span id="duration">—</span></p><p id="uploader" class="muted"></p><p id="noAudio" class="warn" hidden>原片無聲音</p></div></div>
+    <fieldset><legend>下載模式</legend><div class="seg"><button type="button" id="modeVideo" class="seg-btn active" data-mode="video">影片（含音訊）</button><button type="button" id="modeAudio" class="seg-btn" data-mode="audio">僅音訊</button></div></fieldset>
+    <div class="grid"><div><label for="formatSel">格式</label><select id="formatSel"></select></div><div><label for="qualitySel" id="qualityLabel">畫質</label><select id="qualitySel"></select></div></div>
+    <button id="downloadBtn" type="button" class="primary">下載</button><p id="dlError" class="error" hidden></p>
+    <div id="statusBox" class="status" hidden><p><strong id="stageText">等待處理</strong> <span id="pctText"></span></p><div class="bar"><div id="barFill"></div></div><p id="fileInfo" class="muted"></p><a id="fileBtn" class="download-link" hidden>下載檔案</a></div>
+  </section>
+  <section class="card small"><h3>使用說明</h3><ol><li>先部署後端（Render / Railway），把網址填在上方「後端網址」並按儲存。</li><li>複製 YouTube 或 Bilibili 的觀看網址，貼到上方輸入框。</li><li>按「解析連結」，確認標題、平台與時長。</li><li>選「影片（含音訊）」或「僅音訊」，再選格式與畫質／輸出位元率。</li><li>按「下載」，等狀態顯示「檔案已就緒」，再點下載檔案按鈕儲存。</li></ol><p>下載檔案保留 1 小時，逾期請重新下載。單檔上限 800 MB，同時最多處理 2 個任務。</p></section>
+</main>
+<footer>本站僅供合法合規用途。請確認您擁有相關權利、已取得權利人授權，或依法得下載及轉檔，並遵守來源平台的使用條款。</footer>
+<script>
+const $=id=>document.getElementById(id);
+let current=null,mode="video",pollTimer=null;
+function apiBase(){
+  const q=new URLSearchParams(location.search).get("api");
+  if(q) return q.replace(/\/$/,"");
+  const v=localStorage.getItem("vd_api_base")||"";
+  return v.replace(/\/$/,"");
+}
+function apiUrl(p){const b=apiBase();return b?b+p:p;}
+function absUrl(p){const b=apiBase();return b?b+p:p;}
+(function initApi(){
+  const q=new URLSearchParams(location.search).get("api");
+  $("apiInput").value=q||localStorage.getItem("vd_api_base")||"";
+  if(!apiBase() && (location.hostname.endsWith("github.io")||location.protocol==="file:")){
+    $("apiHint").textContent="你現在是從 GitHub Pages / 本機檔案開啟，請先把部署好的後端網址填在上面再解析，否則會連不到後端。";
+  }
+})();
+$("saveApiBtn").onclick=()=>{const v=$("apiInput").value.trim().replace(/\/$/,"");localStorage.setItem("vd_api_base",v);$("apiHint").textContent=v?("已儲存後端網址："+v):"已清除，改用同一個網站的後端。";loadPlatforms();};
+function fmtDuration(sec){if(sec==null||isNaN(sec))return "時長未知";sec=Math.floor(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;if(h>0)return h+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");return m+":"+String(s).padStart(2,"0");}
+function showError(el,msg){el.textContent=msg;el.hidden=!msg;}
+async function loadPlatforms(){try{const r=await fetch(apiUrl("/api/platforms"));const j=await r.json();if(j.platforms){$("platformList").textContent=j.platforms.map(p=>p.tested?p.name+"（已實測）":p.name+"（尚未完成實測）").join("、");}}catch{}}
+loadPlatforms();
+function refreshOptions(){
+  const fmtSel=$("formatSel"),qSel=$("qualitySel");fmtSel.innerHTML="";qSel.innerHTML="";if(!current)return;
+  if(mode==="video"){
+    $("qualityLabel").textContent="畫質";const fmts=new Set();current.video_options.forEach(o=>o.formats.forEach(f=>fmts.add(f)));
+    ["mp4","webm"].filter(f=>fmts.has(f)).forEach(f=>{const o=document.createElement("option");o.value=f;o.textContent=f.toUpperCase();fmtSel.appendChild(o);});
+    const fill=()=>{const f=fmtSel.value;qSel.innerHTML="";current.video_options.filter(o=>o.formats.includes(f)).forEach(o=>{const opt=document.createElement("option");opt.value=String(o.height);opt.textContent=o.label;qSel.appendChild(opt);});if(qSel.options.length)qSel.value=qSel.options[qSel.options.length-1].value;};
+    fmtSel.onchange=fill;fill();
+  }else{
+    $("qualityLabel").textContent="輸出位元率";if(!current.has_audio){fmtSel.innerHTML="<option value=''>原片無聲音</option>";return;}
+    current.audio_options.forEach(a=>{const o=document.createElement("option");o.value=a.format;o.textContent=a.label;fmtSel.appendChild(o);});
+    const fill=()=>{const a=current.audio_options.find(x=>x.format===fmtSel.value);qSel.innerHTML="";(a?a.bitrates:[]).forEach(b=>{const opt=document.createElement("option");opt.value=String(b);opt.textContent=b+" kbps";qSel.appendChild(opt);});if(qSel.options.length)qSel.value="192";};
+    fmtSel.onchange=fill;fill();
+  }
+}
+$("modeVideo").onclick=()=>{mode="video";$("modeVideo").classList.add("active");$("modeAudio").classList.remove("active");refreshOptions();};
+$("modeAudio").onclick=()=>{mode="audio";$("modeAudio").classList.add("active");$("modeVideo").classList.remove("active");if(current&&!current.has_audio)showError($("dlError"),"原片無聲音，無法使用僅音訊模式");else showError($("dlError"),"");refreshOptions();};
+$("parseBtn").onclick=async()=>{
+  const url=$("urlInput").value.trim();showError($("parseError"),"");
+  if(!url){showError($("parseError"),"請先貼上影片連結");return;}
+  if(!apiBase()&&(location.hostname.endsWith("github.io")||location.protocol==="file:")){showError($("parseError"),"請先在上方填寫後端網址並按儲存");return;}
+  $("parseBtn").disabled=true;$("parseBtn").textContent="解析中…";
+  try{
+    const r=await fetch(apiUrl("/api/parse"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+    const j=await r.json();if(!r.ok)throw new Error(j.detail||"目前無法取得這支影片");
+    current=j;mode="video";$("modeVideo").classList.add("active");$("modeAudio").classList.remove("active");
+    $("result").hidden=false;$("title").textContent=j.title;$("platform").textContent=j.platform;$("duration").textContent=fmtDuration(j.duration);
+    $("uploader").textContent=j.uploader?("上傳者："+j.uploader):"";
+    if(j.thumbnail){$("thumb").src=j.thumbnail;$("thumb").hidden=false;}else{$("thumb").hidden=true;}
+    $("noAudio").hidden=!!j.has_audio;$("modeAudio").disabled=!j.has_audio;
+    $("statusBox").hidden=true;$("fileBtn").hidden=true;showError($("dlError"),"");refreshOptions();
+    $("result").scrollIntoView({behavior:"smooth",block:"start"});
+  }catch(e){showError($("parseError"),e.message||"目前無法取得這支影片");}
+  finally{$("parseBtn").disabled=false;$("parseBtn").textContent="解析連結";}
+};
+$("downloadBtn").onclick=async()=>{
+  if(!current)return;const url=$("urlInput").value.trim();const format=$("formatSel").value;const quality=$("qualitySel").value;showError($("dlError"),"");
+  if(!format||!quality){showError($("dlError"),"請先選擇格式與品質");return;}
+  $("downloadBtn").disabled=true;$("downloadBtn").textContent="處理中…";$("statusBox").hidden=false;$("fileBtn").hidden=true;
+  $("stageText").textContent="正在建立任務";$("pctText").textContent="";$("barFill").style.width="0%";
+  try{
+    const r=await fetch(apiUrl("/api/download"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,mode,format,quality})});
+    const j=await r.json();if(!r.ok)throw new Error(j.detail||"下載建立失敗");pollStatus(j.job_id);
+  }catch(e){showError($("dlError"),e.message);$("downloadBtn").disabled=false;$("downloadBtn").textContent="下載";}
+};
+function pollStatus(jobId){
+  if(pollTimer)clearInterval(pollTimer);
+  pollTimer=setInterval(async()=>{
+    try{
+      const r=await fetch(apiUrl("/api/jobs/"+jobId));const j=await r.json();if(!r.ok)throw new Error(j.detail||"查不到任務狀態");
+      $("stageText").textContent=j.stage||j.status;
+      if(typeof j.progress==="number"){$("pctText").textContent=" "+Math.round(j.progress)+"%";$("barFill").style.width=j.progress+"%";}else{$("pctText").textContent="";if(j.status!=="done")$("barFill").style.width="30%";}
+      if(j.status==="done"){clearInterval(pollTimer);$("barFill").style.width="100%";$("fileInfo").textContent="檔案："+(j.filename||"")+(j.file_size?"（"+(j.file_size/1048576).toFixed(1)+" MB）":"")+"，下載連結保留 "+(j.expires_in_seconds?Math.round(j.expires_in_seconds/60):60)+" 分鐘。";const a=$("fileBtn");a.href=absUrl(j.download_url);a.download=j.filename||"";a.hidden=false;$("downloadBtn").disabled=false;$("downloadBtn").textContent="下載";}
+      else if(j.status==="failed"){clearInterval(pollTimer);showError($("dlError"),j.error||"處理失敗，請改選其他畫質或格式再試");$("downloadBtn").disabled=false;$("downloadBtn").textContent="下載";}
+    }catch(e){clearInterval(pollTimer);showError($("dlError"),e.message);$("downloadBtn").disabled=false;$("downloadBtn").textContent="下載";}
+  },1000);
+}
+</script>
+</body>
+</html>

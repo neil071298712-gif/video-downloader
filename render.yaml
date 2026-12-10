@@ -1,0 +1,24 @@
+# Render 一鍵部署設定
+# 用法：把本專案推到 GitHub 後，到 render.com → New → Blueprint，
+# 選這個 repo，Render 會照下面設定建立服務；或點 README 裡的 Deploy to Render 按鈕。
+services:
+  - type: web
+    name: video-downloader
+    env: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    # 免費方案閒置會休眠，第一次開啟要等約 30-60 秒才醒來
+    healthCheckPath: /health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: MAX_CONCURRENT_JOBS
+        value: "2"
+      - key: MAX_FILE_MB
+        value: "800"
+      - key: JOB_TIMEOUT_SECONDS
+        value: "600"
+      - key: FILE_TTL_SECONDS
+        value: "3600"
+      - key: CORS_ALLOW_ORIGINS
+        value: "*"
