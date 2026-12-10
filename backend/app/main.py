@@ -212,7 +212,12 @@ TESTED_PLATFORMS = [
 
 # ---------- yt-dlp 呼叫 ----------
 
-def run_ytdlp_json(url: str) -> dict:
+def _is_youtube_url(url: str) -> bool:
+    h = (urllib.parse.urlparse(url).hostname or "").lower()
+    return "youtube" in h or "youtu.be" in h
+
+def _run_ytdlp_json_once(url: str, extra_args: list[str]) -> dict:
+    """跑一次 yt-dlp 解析；成功回傳 info，失敗回傳 (None, 原始錯誤文字)。"""
     cmd = [
         YTDLP_PATH,
         "--no-playlist",
@@ -221,27 +226,51 @@ def run_ytdlp_json(url: str) -> dict:
         "--no-warnings",
         "--socket-timeout", "20",
         "--retries", "1",
-        url,
-    ]
+    ] + extra_args + [url]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=PARSE_TIMEOUT)
     except subprocess.TimeoutExpired:
-        raise ValueError("解析逾時，請稍後再試")
+        return None, "解析逾時，請稍後再試"
     except FileNotFoundError:
-        raise ValueError("後端缺少 yt-dlp，請檢查部署設定")
+        return None, "後端缺少 yt-dlp，請檢查部署設定"
     if proc.returncode != 0:
-        raise ValueError(map_ytdlp_error(proc.stderr or proc.stdout or ""))
+        return None, (proc.stderr or proc.stdout or "")
     out = (proc.stdout or "").strip()
     if not out:
-        raise ValueError("目前無法取得這支影片")
-    # yt-dlp -J 可能輸出多行 JSON（播放清單時），只取第一個物件
+        return None, "目前無法取得這支影片"
     try:
         info = json.loads(out.splitlines()[0])
     except Exception:
-        raise ValueError("目前無法取得這支影片")
+        return None, "目前無法取得這支影片"
     if isinstance(info, dict) and info.get("_type") == "playlist":
-        raise ValueError("這是播放清單連結，請貼上單集影片的連結")
-    return info
+        return None, "這是播放清單連結，請貼上單集影片的連結"
+    return info, ""
+
+def _yt_fallback_args(err_text: str) -> bool:
+    """YouTube 回傳登入 / 機器人驗證類錯誤時才值得換 client 再試。"""
+    t = (err_text or "").lower()
+    return any(k in t for k in ("sign in", "log in", "login required", "private", "bot", "confirm you're not a bot", "confirm you are not a bot", "po token", "nsig"))
+
+def run_ytdlp_json(url: str) -> dict:
+    # YouTube：先用預設 web client；若被要求登入 / 懷疑是機器人，
+    # 改用 Android client 再試（Android Innertube 通常不走網頁驗證）。
+    # 本機實測：android 單一 client 可解析 Big Buck Bunny；多 client
+    # 混用（android,web）會觸發 yt-dlp 內部錯誤，故一次只用一個 client。
+    attempts: list[list[str]] = [[]]
+    if _is_youtube_url(url):
+        attempts.append(["--extractor-args", "youtube:player_client=android"])
+    last_err = ""
+    for extra in attempts:
+        info, err = _run_ytdlp_json_once(url, extra)
+        if info is not None:
+            # 記下解析成功的 client，供下載時沿用（避免下載時又走被擋的 client）
+            info["_yt_client_args"] = extra
+            return info
+        last_err = err
+        # 只有登入 / 機器人類錯誤才換 client；其他錯誤（已刪除、不支援等）直接回報
+        if not _yt_fallback_args(err):
+            break
+    raise ValueError(map_ytdlp_error(last_err) if last_err else "目前無法取得這支影片")
 
 def map_ytdlp_error(text: str) -> str:
     t = text.lower()
@@ -451,11 +480,13 @@ def run_download(job_id: str, url: str, mode: str, fmt: str, quality: str):
             update_job(job_id, status="failed", stage="原片無聲音", error="原片無聲音，無法下載音檔")
             return
         outtmpl = str(job_dir / "output.%(ext)s")
+        # 沿用解析成功的 YouTube client（例如 android），避免下載時又走被擋的 web client
+        yt_client_args = info.get("_yt_client_args") or []
         cmd = [YTDLP_PATH, "--no-playlist", "--no-warnings", "--newline",
                "--socket-timeout", "20", "--retries", "1",
                "--max-filesize", f"{MAX_FILE_MB}M",
                "--ffmpeg-location", ffmpeg_location_dir(),
-               "-o", outtmpl]
+               "-o", outtmpl] + list(yt_client_args)
         if mode == "video":
             try:
                 height = int(quality)
@@ -511,9 +542,20 @@ def run_download(job_id: str, url: str, mode: str, fmt: str, quality: str):
         start = time.time()
         merged = False
         converting = False
+        out_lines: list[str] = []
+        def _diag() -> str:
+            # 只取最後幾行 ERROR / 關鍵行，並去掉網址（簽名連結），方便診斷又不外洩
+            errs = [re.sub(r"https?://\S+", "[url]", ln.strip()) for ln in out_lines if "error" in ln.lower()]
+            tail = [re.sub(r"https?://\S+", "[url]", ln.strip()) for ln in out_lines[-3:]]
+            parts = (errs[-2:] + tail) if errs else tail
+            msg = "；".join(p for p in parts if p)[:400]
+            return f"所選版本處理失敗，請改選其他畫質或格式再試（{msg}）" if msg else "所選版本處理失敗，請改選其他畫質或格式再試"
         try:
             assert proc.stdout is not None
             for line in proc.stdout:
+                out_lines.append(line)
+                if len(out_lines) > 200:
+                    out_lines.pop(0)
                 if time.time() - start > JOB_TIMEOUT_SECONDS:
                     proc.kill()
                     update_job(job_id, status="failed", stage="處理逾時", error="處理逾時，請改選較低畫質或較短影片再試")
@@ -541,13 +583,12 @@ def run_download(job_id: str, url: str, mode: str, fmt: str, quality: str):
             update_job(job_id, status="failed", stage="處理逾時", error="處理逾時，請稍後再試")
             return
         if proc.returncode != 0:
-            # 讀取最後輸出判斷原因（Popen 已串流，無法重讀；用通用訊息 + 提示改選）
-            update_job(job_id, status="failed", stage="處理失敗", error="所選版本處理失敗，請改選其他畫質或格式再試")
+            update_job(job_id, status="failed", stage="處理失敗", error=_diag())
             return
         # 找出產出檔案
         files = [p for p in job_dir.iterdir() if p.is_file() and p.name.startswith("output.")]
         if not files:
-            update_job(job_id, status="failed", stage="處理失敗", error="所選版本處理失敗，請改選其他畫質或格式再試")
+            update_job(job_id, status="failed", stage="處理失敗", error=_diag())
             return
         out_file = files[0]
         # 檢查實際副檔名與要求一致；若 yt-dlp 產出不同副檔名，視為失敗（不偷換副檔名）
