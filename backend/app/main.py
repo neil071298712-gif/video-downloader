@@ -216,6 +216,20 @@ def _is_youtube_url(url: str) -> bool:
     h = (urllib.parse.urlparse(url).hostname or "").lower()
     return "youtube" in h or "youtu.be" in h
 
+def _is_bilibili_url(url: str) -> bool:
+    h = (urllib.parse.urlparse(url).hostname or "").lower()
+    return "bilibili" in h or "b23.tv" in h
+
+def _first_err_line(text: str) -> str:
+    """取 yt-dlp 輸出第一行可讀錯誤，去掉網址與前綴，方便診斷。"""
+    for line in (text or "").splitlines():
+        line = re.sub(r"https?://\S+", "[url]", line.strip())
+        line = re.sub(r"^ERROR:\s*", "", line, flags=re.I)
+        line = re.sub(r"^\[[^\]]+\]\s*", "", line)
+        if line:
+            return line[:200]
+    return ""
+
 def _run_ytdlp_json_once(url: str, extra_args: list[str]) -> dict:
     """跑一次 yt-dlp 解析；成功回傳 info，失敗回傳 (None, 原始錯誤文字)。"""
     cmd = [
@@ -228,7 +242,7 @@ def _run_ytdlp_json_once(url: str, extra_args: list[str]) -> dict:
         "--retries", "1",
     ] + extra_args + [url]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=PARSE_TIMEOUT)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=min(PARSE_TIMEOUT, 40))
     except subprocess.TimeoutExpired:
         return None, "解析逾時，請稍後再試"
     except FileNotFoundError:
@@ -253,12 +267,16 @@ def _yt_fallback_args(err_text: str) -> bool:
 
 def run_ytdlp_json(url: str) -> dict:
     # YouTube：先用預設 web client；若被要求登入 / 懷疑是機器人，
-    # 改用 Android client 再試（Android Innertube 通常不走網頁驗證）。
-    # 本機實測：android 單一 client 可解析 Big Buck Bunny；多 client
-    # 混用（android,web）會觸發 yt-dlp 內部錯誤，故一次只用一個 client。
+    # 依序換單一 client 再試（android、android_music、tv_embedded、ios_music）。
+    # 本機實測：android、android_music、android_creator、ios_music、
+    # tv_embedded 都可解析 Big Buck Bunny；多 client 混用
+    # （android,web）會觸發 yt-dlp 內部錯誤，故一次只用一個 client。
+    # Render 上 android 仍被擋（2026-12-10 手動部署 9a5feaa 後重測），
+    # 因此改為多個 client 依序重試，並把原始錯誤行附在訊息後方便診斷。
     attempts: list[list[str]] = [[]]
     if _is_youtube_url(url):
-        attempts.append(["--extractor-args", "youtube:player_client=android"])
+        for client in ("android", "android_music", "tv_embedded", "ios_music"):
+            attempts.append(["--extractor-args", f"youtube:player_client={client}"])
     last_err = ""
     for extra in attempts:
         info, err = _run_ytdlp_json_once(url, extra)
@@ -270,7 +288,11 @@ def run_ytdlp_json(url: str) -> dict:
         # 只有登入 / 機器人類錯誤才換 client；其他錯誤（已刪除、不支援等）直接回報
         if not _yt_fallback_args(err):
             break
-    raise ValueError(map_ytdlp_error(last_err) if last_err else "目前無法取得這支影片")
+    mapped = map_ytdlp_error(last_err) if last_err else "目前無法取得這支影片"
+    raw = _first_err_line(last_err)
+    if raw and raw not in mapped:
+        raise ValueError(f"{mapped}（{raw}）")
+    raise ValueError(mapped)
 
 def map_ytdlp_error(text: str) -> str:
     t = text.lower()
@@ -487,6 +509,12 @@ def run_download(job_id: str, url: str, mode: str, fmt: str, quality: str):
                "--max-filesize", f"{MAX_FILE_MB}M",
                "--ffmpeg-location", ffmpeg_location_dir(),
                "-o", outtmpl] + list(yt_client_args)
+        if _is_bilibili_url(normalized):
+            # Bilibili 媒體檔案在 Render 上回 HTTP 403 Forbidden（2026-12-10
+            # 診斷訊息證實），疑似媒體 CDN 檢查 Referer / User-Agent；
+            # 下載時明確帶上 Bilibili 來源與瀏覽器 UA 再試。
+            cmd += ["--add-header", "Referer:https://www.bilibili.com/",
+                    "--add-header", "User-Agent:Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"]
         if mode == "video":
             try:
                 height = int(quality)
