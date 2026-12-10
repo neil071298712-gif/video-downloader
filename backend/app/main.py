@@ -508,18 +508,20 @@ def run_download(job_id: str, url: str, mode: str, fmt: str, quality: str):
         outtmpl = str(job_dir / "output.%(ext)s")
         # 沿用解析成功的 YouTube client（例如 android），避免下載時又走被擋的 web client
         yt_client_args = info.get("_yt_client_args") or []
-        # 媒體下載改用 curl_cffi 並模擬 Chrome 的 TLS 指紋：Bilibili 媒體 CDN
-        #（Akamai）與 YouTube 都可能擋掉 Python 預設 TLS 指紋；本機實測
-        # 加上後 Big Buck Bunny 解析仍可正常運作。
+        # 媒體下載改用 curl_cffi 並模擬 Chrome 的 TLS 指紋：YouTube 實測
+        # 可用（Rick Astley MP3/MP4 在 Render 上下載成功）。但 Bilibili
+        # 下載時 --impersonate 會讓 yt-dlp 重新解析時回「No video formats
+        # found!」，疑似模擬的標頭干擾 Bilibili 的 playurl API，因此
+        # Bilibili 只用 curl_cffi 下載器、不模擬瀏覽器。
         retries = "10" if _is_bilibili_url(normalized) else "1"
         cmd = [YTDLP_PATH, "--no-playlist", "--no-warnings", "--newline",
                "--socket-timeout", "20", "--retries", retries,
-               "--downloader", "curl_cffi", "--impersonate", "chrome",
+               "--downloader", "curl_cffi",
                "--max-filesize", f"{MAX_FILE_MB}M",
                "--ffmpeg-location", ffmpeg_location_dir(),
                "-o", outtmpl] + list(yt_client_args)
         if _is_youtube_url(normalized):
-            cmd += ["--force-ipv4"]
+            cmd += ["--impersonate", "chrome", "--force-ipv4"]
         if _is_bilibili_url(normalized):
             # Bilibili 403 時重試片段下載（曾有回報多次重試後成功）
             cmd += ["--fragment-retries", "10"]
