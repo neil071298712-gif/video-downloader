@@ -1,5 +1,5 @@
 """
-多平台影音下載網站 — 後端 (FastAPI + yt-dlp + FFmpeg)
+YouTube 專屬影音下載網站 — 後端 (FastAPI + yt-dlp + FFmpeg)
 - 只接受 http/https 網址，解析前做 SSRF 防護（DNS 解析 + 私有 IP 封鎖 + 重新導向逐跳檢查）
 - 外部程式一律用 subprocess list 參數呼叫，絕不拼 shell 指令
 - 每個下載任務有獨立暫存目錄，限制檔案大小 / 處理時間 / 同時處理數，逾時或完成後清理
@@ -53,7 +53,7 @@ YTDLP_PATH = _resolve_ytdlp()
 
 LEGAL_FOOTER = "本站僅供合法合規用途。請確認您擁有相關權利、已取得權利人授權，或依法得下載及轉檔，並遵守來源平台的使用條款。"
 
-app = FastAPI(title="多平台影音下載")
+app = FastAPI(title="YouTube 專屬影音下載")
 
 # CORS：允許 GitHub Pages 等其他網域的前端呼叫 /api。
 # 預設允許所有來源（本 API 無帳號、無敏感資料）；部署時可用
@@ -205,9 +205,10 @@ def platform_from_url(url: str, extractor: str = "") -> str:
         return ex.capitalize()
     return "其他平台"
 
+# 本站為 YouTube 專屬下載：只接受 youtube.com / youtu.be 連結，
+# 其他平台（含 Bilibili）一律在解析與下載入口明確拒絕。
 TESTED_PLATFORMS = [
-    {"id": "youtube", "name": "YouTube", "hosts": ["youtube.com", "youtu.be", "music.youtube.com"], "tested": True},
-    {"id": "bilibili", "name": "Bilibili（嗶哩嗶哩）", "hosts": ["bilibili.com", "b23.tv"], "tested": False, "note": "解析已在 Render / Railway 實測通過，但媒體下載被 Bilibili CDN 以 HTTP 403 / 567 拒絕，兩家雲端機房皆然，疑似機房 IP 被擋；未要求帳密或 Cookie。目前只能解析，無法在雲端下載。"},
+    {"id": "youtube", "name": "YouTube", "hosts": ["youtube.com", "youtu.be", "music.youtube.com"], "tested": True, "note": "本站為 YouTube 專屬下載，僅支援 YouTube。"},
 ]
 
 # ---------- yt-dlp 呼叫 ----------
@@ -695,11 +696,16 @@ def run_download(job_id: str, url: str, mode: str, fmt: str, quality: str):
 
 @app.get("/api/platforms")
 def list_platforms():
-    return {"platforms": TESTED_PLATFORMS, "note": "其他平台可透過 yt-dlp 擴充，介面僅列出已測試的平台。"}
+    return {"platforms": TESTED_PLATFORMS, "note": "本站為 YouTube 專屬下載，僅支援 YouTube。"}
+
+def _require_youtube(url: str) -> None:
+    if not _is_youtube_url(url):
+        raise ValueError("本站僅支援 YouTube 影片連結，請貼 youtube.com 或 youtu.be 的連結")
 
 @app.post("/api/parse")
 def parse(req: ParseRequest):
     try:
+        _require_youtube(req.url)
         normalized, info = parse_video(req.url)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -728,6 +734,7 @@ def parse(req: ParseRequest):
 def start_download(req: DownloadRequest):
     # 先驗證網址格式與模式，避免建立無效任務
     try:
+        _require_youtube(req.url)
         validate_and_normalize_url(req.url)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -793,7 +800,7 @@ def index():
     p = STATIC_DIR / "index.html"
     if p.exists():
         return p.read_text(encoding="utf-8")
-    return "<h1>多平台影音下載</h1><p>前端尚未建立</p>"
+    return "<h1>YouTube 專屬影音下載</h1><p>前端尚未建立</p>"
 
 @app.get("/api/legal")
 def legal():

@@ -3,29 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>多平台影音下載</title>
+<title>YouTube 專屬影音下載</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="top">
-  <h1>多平台影音下載</h1>
-  <p class="sub">貼上影片連結，選擇要影片或只留聲音，取得可播放的檔案。</p>
+  <h1>YouTube 專屬影音下載</h1>
+  <p class="sub">本站僅支援 YouTube。貼上 YouTube 影片連結，選擇要影片或只留聲音，取得可播放的檔案。</p>
 </header>
 
 <main class="wrap">
   <section class="card">
     <label for="urlInput">影片連結</label>
     <div class="row">
-      <input id="urlInput" type="url" inputmode="url" placeholder="例如 https://www.youtube.com/watch?v=… 或 https://www.bilibili.com/video/BV… 或 https://youtu.be/… / https://b23.tv/…" autocomplete="off" spellcheck="false">
+      <input id="urlInput" type="url" inputmode="url" placeholder="例如 https://www.youtube.com/watch?v=… 或 https://youtu.be/…" autocomplete="off" spellcheck="false">
       <button id="parseBtn" type="button">解析連結</button>
     </div>
-    <p class="hint">支援 YouTube、 Bilibili；請貼單支影片連結，播放清單連結請改貼單集。</p>
+    <p class="hint">僅支援 YouTube（含 youtu.be 短網址）；請貼單支影片連結，播放清單連結請改貼單集。其他平台的連結無法解析。</p>
     <p id="parseError" class="error" hidden></p>
 
     <div class="platforms">
       <strong>已測試平台：</strong>
-      <span id="platformList">YouTube（已實測）、Bilibili（尚未完成實測）</span>
-      <span class="note">（其他平台可透過後端解析工具擴充，本站不宣稱支援所有網站）</span>
+      <span id="platformList">YouTube（已實測）</span>
+      <span class="note">（本站為 YouTube 專屬，不支援其他平台）</span>
     </div>
   </section>
 
@@ -73,7 +73,7 @@
   <section class="card small">
     <h3>使用說明</h3>
     <ol>
-      <li>複製 YouTube 或 Bilibili 的觀看網址，貼到上方輸入框。</li>
+      <li>複製 YouTube 的觀看網址，貼到上方輸入框。</li>
       <li>按「解析連結」，確認標題、平台與時長。</li>
       <li>選「影片（含音訊）」或「僅音訊」，再選格式與畫質／輸出位元率。</li>
       <li>按「下載」，等狀態顯示「檔案已就緒」，再點下載檔案按鈕儲存。</li>
@@ -82,7 +82,7 @@
   </section>
 </main>
 
-<footer>本站僅供合法合規用途。請確認您擁有相關權利、已取得權利人授權，或依法得下載及轉檔，並遵守來源平台的使用條款。</footer>
+<footer>本站僅供合法合規用途。請確認您擁有相關權利、已取得權利人授權，或依法得下載及轉檔，並遵守來源平台的使用條款。<br><span class="credit">made by linbo</span></footer>
 <script src="/static/app.js"></script>
 </body>
 </html>
