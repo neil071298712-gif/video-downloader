@@ -207,7 +207,7 @@ def platform_from_url(url: str, extractor: str = "") -> str:
 
 TESTED_PLATFORMS = [
     {"id": "youtube", "name": "YouTube", "hosts": ["youtube.com", "youtu.be", "music.youtube.com"], "tested": True},
-    {"id": "bilibili", "name": "Bilibili（嗶哩嗶哩）", "hosts": ["bilibili.com", "b23.tv"], "tested": False, "note": "本機環境尚未完成實測：Bilibili 影片頁回傳 HTTP 412，疑似伺服器 IP 被反爬蟲阻擋，未要求帳密或 Cookie；程式碼已走同一 yt-dlp 解析路徑，部署在一般網路環境請再實測。"},
+    {"id": "bilibili", "name": "Bilibili（嗶哩嗶哩）", "hosts": ["bilibili.com", "b23.tv"], "tested": False, "note": "解析已在 Render / Railway 實測通過，但媒體下載被 Bilibili CDN 以 HTTP 403 / 567 拒絕，兩家雲端機房皆然，疑似機房 IP 被擋；未要求帳密或 Cookie。目前只能解析，無法在雲端下載。"},
 ]
 
 # ---------- yt-dlp 呼叫 ----------

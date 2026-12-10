@@ -16,8 +16,8 @@
 
 ## 已測試平台
 
-- YouTube — 已實測（見下方「實測結果」）。
-- Bilibili — **尚未完成實測**（本機環境影片頁回傳 HTTP 412，見下方「實測結果」）。
+- YouTube — 已實測（本機、Render、Railway，見下方「實測結果」與「雲端實測結果」）。
+- Bilibili — 解析已實測通過（Render、Railway），**下載尚未完成實測**：媒體檔案被 Bilibili CDN 以 HTTP 403 / 567 拒絕，見下方「雲端實測結果」。
 - 其他平台可透過 yt-dlp 擴充，本站不宣稱支援所有網站。
 
 ## 一鍵部署（Render / Railway）
@@ -141,7 +141,16 @@ bash backend/run.sh
 - **Bilibili 解析 — 尚未完成實測**：`BV1xx411c7mD`、`BV13VW9z2E1k`、`b23.tv/BV1xx411c7mD` 在本機環境均回傳「目前無法取得這支影片」。直接以 yt-dlp / curl 測試同一連結，Bilibili 影片頁回傳 HTTP 412 Precondition Failed，疑似本機伺服器出口 IP 被反爬蟲阻擋；依規格未要求使用者上傳帳密或 Cookie，故未再嘗試繞過。後端解析程式碼與 YouTube 走同一 yt-dlp 路徑，介面與 `/api/platforms` 已標示 Bilibili 為「尚未完成實測」，部署在一般網路環境請再實測。
 - **本機素材驗證**：上述 MP4/WebM/MP3/M4A 均為真實從 YouTube 下載後以 `ffprobe` 驗證，非假解析、非預設影片、非模擬進度。測試腳本見 `tests/test_api.py`，完整日誌見 `/tmp/vd_test2.log`（本機）。
 
+## 雲端實測結果（2026-12-10）
+
+部署網址：Render `https://video-downloader-8v7g.onrender.com/`、Railway `https://video-downloader-production-87b96ea8.up.railway.app`（同一份程式碼，最新 commit `59761de`）。
+
+- **YouTube（Railway）— 全部通過**：Big Buck Bunny 解析成功（標題、時長 635 秒、144p–2160p 選項）；MP4 720p 下載成功，成品 170,647,864 bytes，後端 ffprobe 驗證解析度與音軌後才標示完成；MP3 128 kbps 下載成功，成品 10,155,296 bytes。
+- **YouTube（Render）— 部分通過**：Rick Astley MP3 128 kbps（3,410,689 bytes）與 MP4 360p（11,903,239 bytes）下載成功；但 Big Buck Bunny 與「Me at the zoo」解析回「Sign in to confirm you're not a bot」，試過 6 種 player client（web、android、android_music、tv_embedded、ios_music、android_vr）、curl_cffi 模擬 Chrome TLS 指紋、強制 IPv4 後仍被擋。研判是 Render 出口 IP 被 YouTube 做機器人驗證，且該支測試片特別嚴格；一般影片（如 Rick Astley）在 Render 上是通的。Render 的 Auto-Deploy 兩次都沒觸發，推上 GitHub 後需手動按 Manual Deploy 才會上線。
+- **Bilibili（Render、Railway）— 解析通過、下載失敗**：`BV1xx411c7mD` 與 `BV13VW9z2E1k` 在兩家雲端解析都成功（標題、時長、畫質選項皆正常），但 MP4（360p/384p）與 MP3 下載時媒體 CDN 回 HTTP 403 Forbidden / HTTP 567，試過 Referer、瀏覽器 User-Agent、curl_cffi、重試 10 次後仍失敗。研判是雲端機房 IP 被 Bilibili 媒體 CDN 阻擋，非程式錯誤；未要求使用者上傳帳密或 Cookie，故未再嘗試繞過。
+- **結論**：日常使用請用 Railway 網址，YouTube 解析與下載皆已實測通過；Bilibili 目前只能解析、無法在雲端機房下載。
+
 ## 已知限制
 
-- Bilibili 在本機環境因 HTTP 412 無法實測（見上）。
+- Bilibili 在本機環境因 HTTP 412 無法解析；在 Render / Railway 雲端環境解析通過，但媒體下載被 CDN 以 HTTP 403 / 567 拒絕（見上）。
 - 同時處理上限 2 個、單檔 800 MB、單任務 600 秒、完成檔案保留 1 小時，超過會失敗或清理，請依部署規模調整 `.env`。
