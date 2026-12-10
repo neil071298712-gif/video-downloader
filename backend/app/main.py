@@ -240,7 +240,11 @@ def _run_ytdlp_json_once(url: str, extra_args: list[str]) -> dict:
         "--no-warnings",
         "--socket-timeout", "20",
         "--retries", "1",
-    ] + extra_args + [url]
+    ] + extra_args
+    if _is_youtube_url(url):
+        # Render 出口可能走 IPv6 且該位址已被 YouTube 標記；強制 IPv4 再試
+        cmd += ["--force-ipv4"]
+    cmd += [url]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=min(PARSE_TIMEOUT, 40))
     except subprocess.TimeoutExpired:
@@ -275,7 +279,7 @@ def run_ytdlp_json(url: str) -> dict:
     # 因此改為多個 client 依序重試，並把原始錯誤行附在訊息後方便診斷。
     attempts: list[list[str]] = [[]]
     if _is_youtube_url(url):
-        for client in ("android", "android_music", "tv_embedded", "ios_music"):
+        for client in ("android", "android_music", "tv_embedded", "ios_music", "android_vr"):
             attempts.append(["--extractor-args", f"youtube:player_client={client}"])
     last_err = ""
     for extra in attempts:
@@ -504,12 +508,21 @@ def run_download(job_id: str, url: str, mode: str, fmt: str, quality: str):
         outtmpl = str(job_dir / "output.%(ext)s")
         # 沿用解析成功的 YouTube client（例如 android），避免下載時又走被擋的 web client
         yt_client_args = info.get("_yt_client_args") or []
+        # 媒體下載改用 curl_cffi 並模擬 Chrome 的 TLS 指紋：Bilibili 媒體 CDN
+        #（Akamai）與 YouTube 都可能擋掉 Python 預設 TLS 指紋；本機實測
+        # 加上後 Big Buck Bunny 解析仍可正常運作。
+        retries = "10" if _is_bilibili_url(normalized) else "1"
         cmd = [YTDLP_PATH, "--no-playlist", "--no-warnings", "--newline",
-               "--socket-timeout", "20", "--retries", "1",
+               "--socket-timeout", "20", "--retries", retries,
+               "--downloader", "curl_cffi", "--impersonate", "chrome",
                "--max-filesize", f"{MAX_FILE_MB}M",
                "--ffmpeg-location", ffmpeg_location_dir(),
                "-o", outtmpl] + list(yt_client_args)
+        if _is_youtube_url(normalized):
+            cmd += ["--force-ipv4"]
         if _is_bilibili_url(normalized):
+            # Bilibili 403 時重試片段下載（曾有回報多次重試後成功）
+            cmd += ["--fragment-retries", "10"]
             # Bilibili 媒體檔案在 Render 上回 HTTP 403 Forbidden（2026-12-10
             # 診斷訊息證實），疑似媒體 CDN 檢查 Referer / User-Agent；
             # 下載時明確帶上 Bilibili 來源與瀏覽器 UA 再試。
