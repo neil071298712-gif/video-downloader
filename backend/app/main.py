@@ -266,9 +266,15 @@ def _run_ytdlp_json_once(url: str, extra_args: list[str]) -> dict:
     return info, ""
 
 def _yt_fallback_args(err_text: str) -> bool:
-    """YouTube 回傳登入 / 機器人驗證類錯誤時才值得換 client 再試。"""
+    """YouTube 解析失敗時是否值得換 client 再試。
+    登入 / 機器人驗證類錯誤，以及取不到播放器回應 / 格式的錯誤，
+    換 client（走不同的播放器 API）都可能成功；其他錯誤（已刪除、
+    不支援等）直接回報。
+    2026-12-11：Render 的 web client 開始回「Failed to extract any
+    player response」，舊版只在登入類錯誤換 client，導致只試了一次
+    就放棄；因此取不到播放器回應 / 格式時也要換 client 再試。"""
     t = (err_text or "").lower()
-    return any(k in t for k in ("sign in", "log in", "login required", "private", "bot", "confirm you're not a bot", "confirm you are not a bot", "po token", "nsig"))
+    return any(k in t for k in ("sign in", "log in", "login required", "private", "bot", "confirm you're not a bot", "confirm you are not a bot", "po token", "nsig", "failed to extract", "unable to extract", "player response", "no video formats", "no formats"))
 
 def run_ytdlp_json(url: str) -> dict:
     # YouTube：先用預設 web client；若被要求登入 / 懷疑是機器人，
